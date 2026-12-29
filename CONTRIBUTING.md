@@ -7,11 +7,13 @@ coverage are especially welcome.
 
 ```bash
 git clone https://github.com/B0yko/sloptriage && cd sloptriage
-uv sync
-uv run pytest -q              # tests never open network connections (a fixture blocks sockets)
+uv sync --locked
+uv run pytest -q -m 'not network and not docker'
 uv run ruff check src tests scripts eval && uv run ruff format --check src tests
 uv run mypy                   # strict on src/
 uv run sloptriage demo
+uv run python scripts/render_results.py --check
+uv build                      # wheel from the sdist, including examples/
 ```
 
 ## Rules of thumb

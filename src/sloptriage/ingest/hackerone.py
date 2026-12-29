@@ -10,7 +10,7 @@ from sloptriage.models import Report
 def report_from_hackerone(doc: dict[str, Any]) -> Report:
     body = doc.get("vulnerability_information")
     if not isinstance(body, str):
-        body = ""
+        raise ValueError("expected vulnerability_information text")
     rid = doc.get("id")
     created = doc.get("submitted_at") or doc.get("created_at")
     return Report(

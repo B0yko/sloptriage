@@ -27,7 +27,11 @@ def report_from_issue(
     issue: dict[str, Any], *, source: str, repo_slug: str | None = None
 ) -> Report:
     number = issue.get("number")
+    if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+        raise ValueError("expected a positive issue number")
     body = issue.get("body")
+    if body is not None and not isinstance(body, str):
+        raise ValueError("expected an issue body string or null")
     url = issue.get("html_url")
     return Report(
         source=source,
@@ -43,7 +47,8 @@ def load_event_payload(doc: dict[str, Any] | str | Path) -> Report:
     """Read the issue from a workflow's ``$GITHUB_EVENT_PATH`` payload."""
     if not isinstance(doc, dict):
         doc = json.loads(Path(doc).read_text(encoding="utf-8"))
-    assert isinstance(doc, dict)
+    if not isinstance(doc, dict):
+        raise ValueError("expected a GitHub event object")
     issue = doc.get("issue")
     if not isinstance(issue, dict):
         raise ValueError("event payload has no issue")

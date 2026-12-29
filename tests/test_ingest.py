@@ -101,6 +101,52 @@ def test_html_is_converted_without_rendering() -> None:
     assert "```\na\nb\n```" in text
 
 
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"[]",
+        b"null",
+        b"{bad",
+        b"[" * 2000,
+        b'{"issue":{}}',
+        b'{"number":true,"body":"x"}',
+        b'{"number":1,"body":[]}',
+        b'{"vulnerability_information":false}',
+        b'{"body":"\\ud800","number":1}',
+        b'{"number":' + b"9" * 5000 + b',"body":"x"}',
+    ],
+)
+def test_bad_json_is_not_silently_an_empty_or_plain_report(tmp_path: Path, data: bytes) -> None:
+    path = tmp_path / "r.json"
+    path.write_bytes(data)
+    with pytest.raises(IngestError, match="r.json"):
+        load_report(str(path))
+
+
+def test_utf8_bom_is_detected_before_format(tmp_path: Path) -> None:
+    path = tmp_path / "issue"
+    path.write_bytes(b'\xef\xbb\xbf{"number":42,"body":null}')
+    report = load_report(str(path))
+    assert (report.id, report.body_markdown) == ("42", "")
+
+
+def test_email_with_unknown_codec_is_an_input_error(tmp_path: Path) -> None:
+    path = tmp_path / "report.eml"
+    path.write_bytes(b"Content-Type: text/plain; charset=unknown-test-codec\n\nbody")
+    with pytest.raises(IngestError, match="invalid email"):
+        load_report(str(path))
+
+
+def test_report_byte_boundary_for_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sloptriage.ingest.MAX_REPORT_BYTES", 8)
+    path = tmp_path / "report"
+    path.write_bytes(b"A" * 8)
+    assert load_report(str(path)).body_markdown == "A" * 8
+    path.write_bytes(b"A" * 9)
+    with pytest.raises(IngestError, match="larger than"):
+        load_report(str(path))
+
+
 def test_unknown_json_is_rejected(tmp_path: Path) -> None:
     p = tmp_path / "x.json"
     p.write_text('{"hello": 1}')

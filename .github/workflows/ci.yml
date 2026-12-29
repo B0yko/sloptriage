@@ -71,7 +71,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
-      - run: uv build --wheel --out-dir "$RUNNER_TEMP/dist"
+      - name: Build the wheel from the source distribution
+        run: uv build --out-dir "$RUNNER_TEMP/dist"
       - name: Install the wheel into a clean environment outside the source tree
         run: |
           set -euo pipefail
@@ -79,6 +80,7 @@ jobs:
           uv venv clean
           uv pip install --python clean/bin/python dist/*.whl
           clean/bin/sloptriage --version
+          clean/bin/python -c "from sloptriage.paths import bundled; assert bundled('examples', 'curl', '.sloptriage.yml').is_file()"
           clean/bin/sloptriage demo | tee demo.txt
           grep -q "refs_failed on 30 of 40 low-quality reports and 0 of 20 valid ones" demo.txt
           clean/bin/python -c "from sloptriage.demo_run import check_all; from sloptriage.render import validate_verdict; [validate_verdict(v) for _, v in check_all()]; print('verdicts valid')"

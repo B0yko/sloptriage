@@ -150,7 +150,13 @@ def _run_check(args: argparse.Namespace) -> tuple[dict[str, Any], Any]:
 # -- commands -------------------------------------------------------------------------------
 def cmd_check(args: argparse.Namespace) -> int:
     from sloptriage.render import render_markdown, render_text
+    from sloptriage.verdict import CLASSES
 
+    fail_on = set() if args.fail_on is None else {part.strip() for part in args.fail_on.split(",")}
+    if not fail_on.issubset(CLASSES):
+        raise UsageError(f"--fail-on expects a comma-separated list of: {', '.join(CLASSES)}")
+    if args.advisory and args.report:
+        raise UsageError("choose either REPORT or --advisory")
     verdict, _ = _run_check(args)
     if args.format == "json":
         text = json.dumps(verdict, indent=2, ensure_ascii=False) + "\n"
@@ -159,10 +165,13 @@ def cmd_check(args: argparse.Namespace) -> int:
     else:
         text = render_text(verdict)
     if args.output:
-        Path(args.output).write_text(text, encoding="utf-8")
+        try:
+            Path(args.output).write_text(text, encoding="utf-8")
+        except OSError as exc:
+            raise InfraError(f"{args.output}: cannot write verdict ({exc.strerror})") from exc
     else:
         sys.stdout.write(text)
-    if args.fail_on and verdict["references"]["class"] in args.fail_on.split(","):
+    if verdict["references"]["class"] in fail_on:
         return EXIT_FAIL_ON
     return 0
 
@@ -187,7 +196,7 @@ def cmd_post(args: argparse.Namespace) -> int:
         raise UsageError(str(exc)) from exc
     try:
         verdict = json.loads(Path(args.verdict).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         raise UsageError(f"{args.verdict}: {exc}") from exc
     try:
         post_verdict(verdict, issue, dry_run=args.dry_run)

@@ -18,6 +18,12 @@
   <a href="#limitations">Limitations</a>
 </p>
 
+# sloptriage
+
+Do the files, functions and quoted lines in a bug report exist at the version it names?
+sloptriage checks those references against Git objects. It runs offline with a local repository
+and report. **A mismatch is a reason to check the report, not a verdict on the bug or the author.**
+
 <!-- headline:start -->
 > On 299 held-out curl reports that were closed as not applicable, informative or spam, sloptriage found cited references that do not exist in curl's code (at the version the report names, or the default branch on the report date when it names none) in 18 (6.0%, 95% CI 3.8–9.3%); it flagged 1 of 90 resolved reports. When it flags a report, the report was closed as not valid 18 times out of 19. ([How this was measured](#results).)
 <!-- headline:end -->
@@ -33,7 +39,7 @@ few seconds.
 
 | Part | What it does |
 |---|---|
-| **Reference check** | Verifies every file, function, line, stack frame and quoted snippet a report cites, at the version it names, straight from git objects. Seconds, no network beyond the repository. |
+| **Reference check** | Checks the files, functions, lines, stack frames and quoted snippets it can extract, at the version it names, straight from git objects. Seconds, no network beyond the repository. |
 | **Reproduction** (opt-in) | Reruns the report's PoC with sanitizers in a locked-down container: no network, read-only root, no capabilities. No mode runs a PoC on your machine. |
 | **Result** | A neutral card with permalinks, a JSON verdict and labels. It never closes, deletes or rejects anything, and never says who wrote a report. |
 | **Where** | CLI, a GitHub Action for new issues, and `preflight` for reporters who want to check before they send. |
@@ -520,6 +526,11 @@ More in [docs/security-model.md](docs/security-model.md).
 </details>
 
 ## Limitations
+
+File and stdin reports are limited to 5,000,000 bytes. A file named `.json` must contain one
+GitHub issue, GitHub event or HackerOne report. Invalid reports and unknown `--fail-on` classes
+exit with code 2. In automation, distinguish that from 1 (a matching reference class) and
+3 (an infrastructure error, including an unwritable verdict file).
 
 - **It checks citations, not vulnerabilities.** A report with correct references and a false claim passes.
 - **A report without concrete references cannot be checked** (`refs_none`).

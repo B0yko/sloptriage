@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from email.errors import MessageError
 from pathlib import Path
 
 from sloptriage.ingest.eml import load_eml
@@ -28,40 +29,61 @@ class IngestError(ValueError):
 
 def load_report(location: str) -> Report:
     """Load a report from a path or ``-`` (stdin), detecting the format."""
-    if location == "-":
-        data = sys.stdin.buffer.read(MAX_REPORT_BYTES + 1)
-        name = "stdin"
-    else:
-        path = Path(location)
-        if not path.is_file():
-            raise IngestError(f"{location}: no such file")
-        if path.stat().st_size > MAX_REPORT_BYTES:
-            raise IngestError(f"{location}: larger than {MAX_REPORT_BYTES} bytes")
-        data = path.read_bytes()
-        name = path.name
+    name = "stdin" if location == "-" else Path(location).name
+    try:
+        if location == "-":
+            data = sys.stdin.buffer.read(MAX_REPORT_BYTES + 1)
+        else:
+            path = Path(location)
+            if not path.is_file():
+                raise IngestError(f"{location}: no such file")
+            # A stat alone cannot bound the read if the file grows.
+            with path.open("rb") as stream:
+                data = stream.read(MAX_REPORT_BYTES + 1)
+    except OSError as exc:
+        raise IngestError(f"{name}: cannot read report ({exc.strerror})") from exc
     if len(data) > MAX_REPORT_BYTES:
-        raise IngestError("report larger than 5 MB")
+        raise IngestError(f"{name}: larger than {MAX_REPORT_BYTES} bytes")
+    data = data.removeprefix(b"\xef\xbb\xbf")
     lower = name.lower()
-    if lower.endswith(".eml"):
-        return load_eml(data, name)
     stripped = data.lstrip()
-    if stripped.startswith(b"{"):
+    if lower.endswith(".json") or (not lower.endswith(".eml") and stripped.startswith(b"{")):
         try:
             doc = json.loads(data.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise IngestError(f"{name}: invalid JSON ({exc})") from exc
-        if isinstance(doc, dict):
+            if not isinstance(doc, dict):
+                raise IngestError(f"{name}: expected a JSON object")
             if "vulnerability_information" in doc:
-                return report_from_hackerone(doc)
-            if isinstance(doc.get("issue"), dict):
-                return load_event_payload(doc)
-            if "body" in doc and "number" in doc:
-                return report_from_issue(doc, source="github")
-        raise IngestError(f"{name}: JSON is neither a GitHub issue/event nor a HackerOne report")
+                report = report_from_hackerone(doc)
+            elif "issue" in doc:
+                report = load_event_payload(doc)
+            elif "body" in doc and "number" in doc:
+                report = report_from_issue(doc, source="github")
+            else:
+                raise IngestError(
+                    f"{name}: JSON is neither a GitHub issue/event nor a HackerOne report"
+                )
+            # Escaped lone surrogates cannot be written to a UTF-8 verdict.
+            for field in (
+                report.id,
+                report.title,
+                report.body_markdown,
+                report.created_at,
+                report.url,
+            ):
+                if field is not None:
+                    field.encode("utf-8")
+            return report
+        except IngestError:
+            raise
+        except (ValueError, RecursionError) as exc:
+            raise IngestError(f"{name}: invalid JSON report") from exc
     if lower.endswith(".eml") or stripped[:200].lower().startswith(
         (b"from:", b"received:", b"mime-version:", b"return-path:")
     ):
-        return load_eml(data, name)
+        try:
+            return load_eml(data, name)
+        except (MessageError, LookupError, ValueError, RecursionError) as exc:
+            raise IngestError(f"{name}: invalid email report") from exc
     text = data.decode("utf-8", "replace")
     title = ""
     for line in text.splitlines():

@@ -166,15 +166,17 @@ def parse_config(doc: Any, source: str = "<config>", base_dir: Path | None = Non
     cfg.paths_ignore = list(doc.get("paths", {}).get("ignore", []))
     cfg.symbols_external = list(doc.get("symbols", {}).get("external", []))
     th = doc.get("thresholds", {})
+    share = th.get("min_verified_share", Thresholds.min_verified_share)
+    if not 0 <= share <= 1:
+        errors.append(f"{source}: thresholds.min_verified_share: must be between 0 and 1")
+        share = Thresholds.min_verified_share
     cfg.thresholds = Thresholds(
         hard_fail_min=th.get("hard_fail_min", Thresholds.hard_fail_min),
-        min_verified_share=float(th.get("min_verified_share", Thresholds.min_verified_share)),
+        min_verified_share=float(share),
         min_verified_claims=th.get("min_verified_claims", Thresholds.min_verified_claims),
     )
     if cfg.thresholds.hard_fail_min < 1:
         errors.append(f"{source}: thresholds.hard_fail_min: must be at least 1")
-    if not 0.0 <= cfg.thresholds.min_verified_share <= 1.0:
-        errors.append(f"{source}: thresholds.min_verified_share: must be between 0 and 1")
     if cfg.thresholds.min_verified_claims < 1:
         errors.append(f"{source}: thresholds.min_verified_claims: must be at least 1")
     cfg.labels.update(doc.get("labels", {}))
@@ -199,11 +201,13 @@ def load_config(path: Path | None) -> Config:
         return Config()
     try:
         text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise ConfigError([f"{path}: expected UTF-8"]) from exc
     except OSError as exc:
         raise ConfigError([f"{path}: cannot read ({exc.strerror})"]) from exc
     try:
         doc = yaml.safe_load(text)
-    except yaml.YAMLError as exc:
+    except (yaml.YAMLError, ValueError, RecursionError) as exc:
         raise ConfigError([f"{path}: invalid YAML: {exc}"]) from exc
     return parse_config(doc, str(path), path.parent)
 

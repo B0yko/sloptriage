@@ -37,6 +37,26 @@ def test_check_json_and_fail_on(
     assert main(["check", str(rep), "--repo", str(project), "--fail-on", "refs_failed"]) == 1
 
 
+@pytest.mark.parametrize("value", ["ref_failed", "", "refs_none,", "typo,refs_failed"])
+def test_invalid_fail_on_is_a_usage_error(value: str, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["check", "unused", "--fail-on", value]) == 2
+    assert "--fail-on" in capsys.readouterr().err
+
+
+def test_fail_on_strips_spaces_and_handles_output_errors(tmp_path: Path, project: Path) -> None:
+    report = _report(tmp_path, "proj 1.0.0: crash in `missing_one()` and `missing_two()`")
+    args = ["check", str(report), "--repo", str(project)]
+    assert main([*args, "--fail-on", "refs_none, refs_failed"]) == 1
+    assert main([*args, "-o", str(tmp_path)]) == 3
+
+
+@pytest.mark.parametrize("data", [b"\xff", b"thresholds:\n  min_verified_share: " + b"9" * 400])
+def test_invalid_config_is_a_usage_error(tmp_path: Path, data: bytes) -> None:
+    cfg = tmp_path / "config.yml"
+    cfg.write_bytes(data)
+    assert main(["check", "unused", "--config", str(cfg)]) == 2
+
+
 def test_markdown_and_text_formats(
     tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
